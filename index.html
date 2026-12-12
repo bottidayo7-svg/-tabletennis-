@@ -1,0 +1,1239 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>卓球×ブラインドドラフト（オンラインP2P対戦対応版）</title>
+<script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
+<style>
+  :root {
+    --bg: #f4f6f9;
+    --card: #ffffff;
+    --primary: #1a56db;
+    --primary-dark: #1e429f;
+    --accent: #e02424;
+    --success: #057a55;
+    --text: #111827;
+    --muted: #6b7280;
+    --border: #e5e7eb;
+  }
+  * { box-sizing: border-box; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Hiragino Sans", "Noto Sans JP", sans-serif; }
+  body { margin: 0; background: var(--bg); color: var(--text); line-height: 1.5; }
+  header { background: #111827; color: #fff; padding: 12px 20px; display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px; }
+  header h1 { margin: 0; font-size: 1.15rem; }
+  nav { display: flex; gap: 6px; flex-wrap: wrap; }
+  nav button { background: #374151; color: #fff; border: none; padding: 7px 12px; border-radius: 6px; cursor: pointer; font-size: 0.85rem; }
+  nav button.active { background: var(--primary); font-weight: bold; }
+  .container { max-width: 1100px; margin: 16px auto; padding: 0 14px; }
+  .view { display: none; }
+  .view.active { display: block; }
+  .card { background: var(--card); border: 1px solid var(--border); border-radius: 10px; padding: 16px; margin-bottom: 14px; box-shadow: 0 1px 3px rgba(0,0,0,0.05); }
+  .btn { background: var(--primary); color: #fff; border: none; padding: 10px 16px; border-radius: 7px; cursor: pointer; font-weight: bold; font-size: 0.9rem; }
+  .btn:hover { background: var(--primary-dark); }
+  .btn:disabled { background: #9ca3af; cursor: not-allowed; }
+  .btn-danger { background: var(--accent); }
+  .btn-success { background: var(--success); }
+  .btn-outline { background: #fff; color: var(--text); border: 1px solid var(--border); }
+  .grid-2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 14px; }
+  .grid-players { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 10px; }
+  .player-card { border: 1px solid var(--border); border-radius: 8px; padding: 10px; background: #fff; transition: 0.15s; }
+  .player-card.selected { border: 2px solid var(--primary); background: #eff6ff; }
+  .player-card.taken { opacity: 0.45; pointer-events: none; background: #f3f4f6; }
+  .badge { display: inline-block; padding: 2px 7px; border-radius: 4px; font-size: 0.72rem; font-weight: bold; background: #e5e7eb; color: #374151; margin-right: 4px; }
+  .badge-blue { background: #dbeafe; color: #1e40af; }
+  .badge-red { background: #fee2e2; color: #991b1b; }
+  .badge-green { background: #d1fae5; color: #065f46; }
+  .stat-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; font-size: 0.78rem; margin: 8px 0; background: #f9fafb; padding: 6px; border-radius: 6px; }
+  .skill-tag { display: inline-block; font-size: 0.72rem; background: #f3f4f6; border: 1px solid #d1d5db; padding: 2px 6px; border-radius: 4px; margin: 2px 2px 0 0; }
+  .status-banner { padding: 10px 14px; border-radius: 8px; background: #eff6ff; border: 1px solid #bfdbfe; color: #1e3a8a; font-weight: bold; margin-bottom: 12px; display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; }
+  .room-code { font-family: monospace; font-size: 1.4rem; letter-spacing: 3px; background: #111827; color: #34d399; padding: 4px 12px; border-radius: 6px; }
+  .match-board { display: grid; grid-template-columns: 1fr auto 1fr; gap: 12px; align-items: center; text-align: center; }
+  .score-box { font-size: 2.2rem; font-weight: 900; }
+  .log-box { max-height: 220px; overflow-y: auto; background: #111827; color: #e5e7eb; padding: 10px; border-radius: 8px; font-size: 0.82rem; font-family: monospace; }
+  .log-box div { margin-bottom: 4px; border-bottom: 1px solid #1f2937; padding-bottom: 2px; }
+  select, input[type="text"] { padding: 8px 10px; border: 1px solid #d1d5db; border-radius: 6px; font-size: 0.9rem; }
+  table { width: 100%; border-collapse: collapse; font-size: 0.85rem; }
+  th, td { border: 1px solid var(--border); padding: 8px; text-align: left; }
+  th { background: #f9fafb; }
+</style>
+</head>
+<body>
+
+<header>
+  <h1>🏓 卓球×ブラインドドラフト ONLINE</h1>
+  <nav id="main-nav">
+    <button onclick="switchView('home')" class="active" data-view="home">ホーム / オンライン</button>
+    <button onclick="switchView('draft')" data-view="draft">ドラフト</button>
+    <button onclick="switchView('order')" data-view="order">オーダー編成</button>
+    <button onclick="switchView('match')" data-view="match">団体戦</button>
+    <button onclick="switchView('tourney')" data-view="tourney">大会育成</button>
+    <button onclick="switchView('dex')" data-view="dex">選手名鑑</button>
+  </nav>
+</header>
+
+<div class="container">
+
+  <!-- 1. HOME & P2P LOBBY -->
+  <div id="view-home" class="view active">
+    <div class="grid-2">
+      <div class="card">
+        <h2>🌐 オンラインP2P対戦（登録不要・完全無料）</h2>
+        <p style="font-size:0.88rem;color:var(--muted);">サーバー登録なしでブラウザ同士が直接通信します。ホストが発行した合言葉をゲストが入力してください。</p>
+        <div style="margin-bottom:14px;">
+          <button class="btn" onclick="createOnlineRoom()">ルームを作成（合言葉を発行）</button>
+          <div id="host-room-info" style="display:none;margin-top:10px;padding:10px;background:#f0fdf4;border:1px solid #bbf7d0;border-radius:8px;">
+            <div>あなたの合言葉：<span id="my-room-code" class="room-code">----</span></div>
+            <div id="host-wait-msg" style="font-size:0.85rem;color:#065f46;margin-top:6px;">対戦相手の参加を待っています...</div>
+          </div>
+        </div>
+        <hr style="border:none;border-top:1px solid var(--border);margin:14px 0;">
+        <div>
+          <label style="font-size:0.85rem;font-weight:bold;">合言葉を入力して参加：</label><br>
+          <div style="display:flex;gap:8px;margin-top:6px;">
+            <input type="text" id="join-code-input" placeholder="例: A7K9" maxlength="6" style="text-transform:uppercase;width:140px;">
+            <button class="btn btn-success" onclick="joinOnlineRoom()">参加する</button>
+          </div>
+          <div id="guest-status-msg" style="font-size:0.85rem;color:var(--primary);margin-top:6px;"></div>
+        </div>
+      </div>
+
+      <div class="card">
+        <h2>🤖 ソロプレイ / CPU対戦・大会モード</h2>
+        <p style="font-size:0.88rem;color:var(--muted);">1人でブラインドドラフト＆CPU戦、または年間4大会トーナメント育成をプレイできます。</p>
+        <div style="display:flex;flex-direction:column;gap:10px;margin-top:14px;">
+          <button class="btn btn-outline" onclick="startCpuMatch()">CPUとブラインドドラフト対戦</button>
+          <button class="btn btn-outline" onclick="switchView('tourney')">年間4大会・66校トーナメント育成へ</button>
+          <button class="btn btn-outline" onclick="switchView('dex')">全選手・監督・コンボ名鑑を見る</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 2. DRAFT VIEW -->
+  <div id="view-draft" class="view">
+    <div class="status-banner">
+      <div>
+        <span id="draft-mode-label">CPU対戦モード</span> ｜
+        <strong>第 <span id="draft-round">1</span> / 8 巡目</strong>
+      </div>
+      <div id="draft-sync-status">指名する選手・監督を1名選んでください</div>
+    </div>
+
+    <div class="grid-2">
+      <div class="card">
+        <h3>🟦 あなたの獲得メンバー (<span id="my-roster-count">0</span>/8)</h3>
+        <div id="my-roster-list" style="font-size:0.85rem;">未獲得</div>
+        <div id="my-active-combos" style="margin-top:8px;"></div>
+      </div>
+      <div class="card">
+        <h3>🟥 相手の獲得メンバー (<span id="opp-roster-count">0</span>/8)</h3>
+        <div id="opp-roster-list" style="font-size:0.85rem;">未獲得</div>
+      </div>
+    </div>
+
+    <div class="card">
+      <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:10px;">
+        <h3 style="margin:0;">ドラフト候補一覧</h3>
+        <div>
+          <select id="draft-filter-school" onchange="renderDraftPool()">
+            <option value="ALL">すべての所属</option>
+          </select>
+          <button class="btn" id="btn-confirm-pick" onclick="confirmDraftPick()" disabled>この選手を指名確定</button>
+        </div>
+      </div>
+      <div id="draft-pool-grid" class="grid-players"></div>
+    </div>
+  </div>
+
+  <!-- 3. ORDER SETTING VIEW -->
+  <div id="view-order" class="view">
+    <div class="status-banner">
+      <div>団体戦オーダー編成（S1・S2・D(2名)・S3・S4 / 計6名選出）</div>
+      <div id="order-sync-status">各枠の選手を選択してください</div>
+    </div>
+    <div class="grid-2">
+      <div class="card">
+        <h3>出場オーダー設定（重複不可）</h3>
+        <div style="display:flex;flex-direction:column;gap:10px;">
+          <div><strong>第1試合 S1:</strong> <select id="ord-s1" onchange="validateOrder()"></select></div>
+          <div><strong>第2試合 S2:</strong> <select id="ord-s2" onchange="validateOrder()"></select></div>
+          <div><strong>第3試合 D (ペア1):</strong> <select id="ord-d1" onchange="validateOrder()"></select></div>
+          <div><strong>第3試合 D (ペア2):</strong> <select id="ord-d2" onchange="validateOrder()"></select></div>
+          <div><strong>第4試合 S3:</strong> <select id="ord-s3" onchange="validateOrder()"></select></div>
+          <div><strong>第5試合 S4:</strong> <select id="ord-s4" onchange="validateOrder()"></select></div>
+        </div>
+        <div id="order-error" style="color:var(--accent);font-size:0.85rem;margin-top:8px;"></div>
+        <button class="btn btn-success" id="btn-lock-order" onclick="lockMyOrder()" style="margin-top:12px;">オーダー確定して試合へ</button>
+      </div>
+      <div class="card">
+        <h3>発動中のチームコンボ＆ベンチ効果</h3>
+        <div id="order-combo-preview"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 4. TEAM MATCH VIEW -->
+  <div id="view-match" class="view">
+    <div class="status-banner">
+      <div>団体戦スコア：<strong>あなた <span id="team-score-me">0</span> - <span id="team-score-opp">0</span> 相手</strong>（3本先取）</div>
+      <div id="match-phase-label">第1試合 S1</div>
+    </div>
+
+    <div class="card">
+      <div style="display:flex;gap:8px;margin-bottom:12px;flex-wrap:wrap;" id="match-controls">
+        <button class="btn" onclick="playNextPoint()">▶ 1ポイント進行</button>
+        <button class="btn btn-outline" onclick="playCurrentSet()">⏭ 1セット進行</button>
+        <button class="btn btn-outline" onclick="playCurrentMatch()">⏩ この試合を自動進行</button>
+        <button class="btn btn-success" id="btn-next-rubber" onclick="advanceNextRubber()" style="display:none;">次の試合へ進む ➡</button>
+      </div>
+
+      <div class="match-board">
+        <div class="card" style="margin:0;border-top:4px solid var(--primary);">
+          <div class="badge badge-blue">あなた</div>
+          <h3 id="m-p1-name" style="margin:6px 0;">-</h3>
+          <div id="m-p1-school" style="font-size:0.8rem;color:var(--muted);">-</div>
+          <div id="m-p1-stats" class="stat-grid"></div>
+          <div id="m-p1-skills" style="text-align:left;"></div>
+        </div>
+
+        <div>
+          <div style="font-size:0.85rem;color:var(--muted);">セット <span id="m-set-me">0</span> - <span id="m-set-opp">0</span></div>
+          <div class="score-box"><span id="m-pt-me">0</span> - <span id="m-pt-opp">0</span></div>
+          <div style="font-size:0.8rem;margin-top:4px;">5セットマッチ（3セット先取）</div>
+        </div>
+
+        <div class="card" style="margin:0;border-top:4px solid var(--accent);">
+          <div class="badge badge-red">相手</div>
+          <h3 id="m-p2-name" style="margin:6px 0;">-</h3>
+          <div id="m-p2-school" style="font-size:0.8rem;color:var(--muted);">-</div>
+          <div id="m-p2-stats" class="stat-grid"></div>
+          <div id="m-p2-skills" style="text-align:left;"></div>
+        </div>
+      </div>
+    </div>
+
+    <div class="card">
+      <h4 style="margin:0 0 8px 0;">試合実況・特能発動ログ</h4>
+      <div id="match-log" class="log-box"></div>
+    </div>
+  </div>
+
+  <!-- 5. TOURNAMENT MODE -->
+  <div id="view-tourney" class="view">
+    <div class="card">
+      <h2>🏆 年間4大会・66校トーナメント＆育成システム</h2>
+      <p style="font-size:0.88rem;color:var(--muted);">春季大会・インターハイ予選・秋季新人戦・全国選抜の年間4大会を勝ち抜き、獲得PTで選手を強化します（LocalStorage自動保存）。</p>
+      <div style="display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin-bottom:12px;">
+        <span class="badge badge-blue">現在: <span id="t-season-name">春季県大会</span></span>
+        <span class="badge badge-green">育成ポイント: <span id="t-pt">100</span> PT</span>
+        <button class="btn btn-outline" onclick="resetTourneyData()">育成データ初期化</button>
+      </div>
+      <div id="tourney-roster-train" class="grid-players"></div>
+    </div>
+  </div>
+
+  <!-- 6. ENCYCLOPEDIA -->
+  <div id="view-dex" class="view">
+    <div class="card">
+      <h2>📖 選手・監督・チームコンボ名鑑</h2>
+      <div style="margin-bottom:10px;">
+        <input type="text" id="dex-search" placeholder="選手名・学校・特能で検索..." oninput="renderDex()" style="width:260px;">
+      </div>
+      <div id="dex-list" class="grid-players"></div>
+    </div>
+  </div>
+
+</div>
+
+<script>
+/* ==========================================================================
+   1. MASTER DATA (ステータス8種, アビリティ, 監督, 選手名鑑)
+   ========================================================================== */
+const STAT_KEYS = ['pow', 'spn', 'ctl', 'pit', 'sta', 'srv', 'tec', 'int'];
+const STAT_LABELS = {
+  pow: 'パワー', spn: 'スピン', ctl: 'ｺﾝﾄﾛｰﾙ', pit: 'ピッチ',
+  sta: 'スタミナ', srv: 'サーブ', tec: 'ﾃｸﾆｯｸ', int: '頭脳'
+};
+
+// アビリティ定義（発動タイミング・確率・効果）
+const ABILITY_DB = {
+  // 商大付・総社東・水島工業・玉島・金光・乙島TC・その他 全収録データ
+  "超一発": { type: "match", prob: 0.50, desc: "50%でパワー・ピッチ・スピン+10", self: { pow: 10, pit: 10, spn: 10 } },
+  "オールラウンダー": { type: "match", prob: 0.50, desc: "50%で全ステ+3", selfAll: 3 },
+  "一閃": { type: "match", prob: 0.45, desc: "45%でパワー・サーブ+8", self: { pow: 8, srv: 8 } },
+  "歴戦のエース": { type: "both", prob: 0.60, benchProb: 0.40, desc: "試合60%全ステ+7 / ベンチ40%全ステ+5（味方560以上1人につき+5%）", selfAll: 7, benchAll: 5, scale560: true },
+  "中の上の群れの上": { type: "match", prob: 0.40, desc: "40%で全ステ+5", selfAll: 5 },
+  "超オールラウンダー": { type: "both", prob: 0.50, benchProb: 0.50, desc: "50%で相手全ステ-5、自身全ステ+5", selfAll: 5, oppAll: -5 },
+  "コース〇": { type: "match", prob: 0.50, desc: "50%でコントロール・テクニック・頭脳+5", self: { ctl: 5, tec: 5, int: 5 } },
+  "超テク男": { type: "match", prob: 0.50, desc: "50%でコントロール・テクニック・頭脳・スピン+15", self: { ctl: 15, tec: 15, int: 15, spn: 15 } },
+  "流し": { type: "match", prob: 0.50, desc: "50%でテクニック・コントロール+15", self: { tec: 15, ctl: 15 } },
+  "次世代エース": { type: "both", prob: 0.50, benchProb: 0.40, desc: "試合50%全ステ+5 / ベンチ40%出場選手全ステ+7", selfAll: 5, benchAll: 7 },
+  "生意気な超新星": { type: "match", prob: 0.50, desc: "50%で相手全ステ-4、自身ピッチ+10", oppAll: -4, self: { pit: 10 } },
+  "応援&煽り": { type: "bench", prob: 0.40, desc: "ベンチ40%で出場選手全ステ+5、相手頭脳・テク・コン-7", benchAll: 5, opp: { int: -7, tec: -7, ctl: -7 } },
+  "典型的な中の上": { type: "bench", prob: 0.50, desc: "ベンチ50%で出場選手全ステ+5", benchAll: 5 },
+  "応援": { type: "bench", prob: 0.70, desc: "ベンチ70%で出場選手全ステ+3", benchAll: 3 },
+  "玉高においで": { type: "bench", prob: 0.40, desc: "ベンチ40%で互いのパワー-20、自身スピン+10", self: { pow: -20, spn: 10 }, opp: { pow: -20 } },
+  "チビデブセンター分け": { type: "match", prob: 0.50, desc: "50%で相手全ステ-5、自身コントロール・テクニック+5", oppAll: -5, self: { ctl: 5, tec: 5 } },
+  "スカし屋": { type: "match", prob: 0.30, desc: "30%で相手全ステ-20", oppAll: -20 },
+  "超変則": { type: "match", prob: 0.50, desc: "50%で相手コン・テク-10、他全ステ-5", opp: { pow: -5, spn: -5, ctl: -10, pit: -5, sta: -5, srv: -5, tec: -10, int: -5 } },
+  "イキリ×キモイ": { type: "match", prob: 0.40, desc: "40%でコントロール・テクニック・スピン+7", self: { ctl: 7, tec: 7, spn: 7 } },
+  "超経験": { type: "match", prob: 0.50, desc: "50%でコントロール・サーブ・テクニック+5", self: { ctl: 5, srv: 5, tec: 5 } },
+  "エース": { type: "match", prob: 0.50, desc: "50%で全ステ+3", selfAll: 3 },
+  "水野監督": { type: "both", prob: 0.40, benchProb: 0.40, desc: "ベンチ・試合中40%で相手全ステ-3", oppAll: -3 },
+  "スター性〇": { type: "match", prob: 0.50, desc: "50%で全ステ+4", selfAll: 4 },
+  "しみっちチャンネル": { type: "match", prob: 0.50, desc: "50%で相手全ステ-3、自身テクニック+5", oppAll: -3, self: { tec: 5 } },
+  "大番狂わせ": { type: "match", prob: 0.50, desc: "50%でスタミナ・パワー・テクニック+7", self: { sta: 7, pow: 7, tec: 7 } },
+  "違反ラバー": { type: "match", prob: 0.50, desc: "50%でパワー・ピッチ+10", self: { pow: 10, pit: 10 } },
+  "ゾーン": { type: "match", prob: 0.30, desc: "30%でサーブ・テク・頭脳+5 / 不発70%で互いの全ステ-3", self: { srv: 5, tec: 5, int: 5 }, failBothAll: -3 },
+  "超常識人": { type: "match", prob: 0.50, desc: "50%で頭脳+15、ピッチ・コントロール・サーブ+5", self: { int: 15, pit: 5, ctl: 5, srv: 5 } },
+  "ミート": { type: "match", prob: 0.50, desc: "50%でパワー・ピッチ・コントロール+10", self: { pow: 10, pit: 10, ctl: 10 } },
+  "レギュラーの意地": { type: "match", prob: 0.50, desc: "50%で全ステ+7（競り合い時100%で+15）", selfAll: 7, clutchAll: 15 },
+  "岡大志望": { type: "match", prob: 0.50, desc: "50%で頭脳・サーブ・テクニック+15、コントロール+20", self: { int: 15, srv: 15, tec: 15, ctl: 20 } },
+  "ダケモン": { type: "match", prob: 0.50, desc: "50%で相手全ステ-7", oppAll: -7 },
+  "超変化": { type: "match", prob: 0.50, desc: "50%で相手コントロール・テクニック-8", opp: { ctl: -8, tec: -8 } },
+  "いぶし銀": { type: "match", prob: 0.50, desc: "50%でコントロール・スタミナ・サーブ・頭脳+5", self: { ctl: 5, sta: 5, srv: 5, int: 5 } },
+  "超カットマン": { type: "match", prob: 0.50, desc: "50%で相手全ステ-3、自身コン・スタ・頭脳・テク・スピン+3", oppAll: -3, self: { ctl: 3, sta: 3, int: 3, tec: 3, spn: 3 } },
+  "伸び〇": { type: "match", prob: 0.50, desc: "50%でピッチ・スピン・パワー+5", self: { pit: 5, spn: 5, pow: 5 } },
+  "スイッチ": { type: "match", prob: 0.40, desc: "40%でコン・頭脳・テク-10、パワー・ピッチ・スピン・サーブ+15", self: { ctl: -10, int: -10, tec: -10, pow: 15, pit: 15, spn: 15, srv: 15 } },
+  "パワーヒッター": { type: "match", prob: 0.50, desc: "50%でコン・サーブ・テク・頭脳-10、パワー・ピッチ・スピン・スタミナ+20", self: { ctl: -10, srv: -10, tec: -10, int: -10, pow: 20, pit: 20, spn: 20, sta: 20 } },
+  "理登キラー": { type: "match", prob: 0.40, desc: "40%（対玉島高校100%）で相手全ステ-5", oppAll: -5, vsSchool: "玉島高校" },
+  "ビックエース": { type: "both", prob: 0.50, benchProb: 0.30, desc: "試合50%全ステ+7 / ベンチ30%全ステ+5（エース持ち3人以上で80%）", selfAll: 7, benchAll: 5 },
+  "僕天才なんで": { type: "match", prob: 0.50, desc: "50%でパワー・スピン・ピッチ+7", self: { pow: 7, spn: 7, pit: 7 } },
+  "部内戦の鬼": { type: "match", prob: 0.50, desc: "対玉島高校時50%で全ステ+7", selfAll: 7, reqOppSchool: "玉島高校" },
+  "三兄弟の兄": { type: "match", prob: 0.60, desc: "60%で味方特能発動率+15%", probBoost: 0.15 },
+  "引っ張られ役": { type: "bench", prob: 0.50, desc: "ベンチ50%で味方全ステ+5", benchAll: 5 },
+  "帯同審判員": { type: "bench", prob: 0.50, desc: "50%で味方スタミナ+15", bench: { sta: 15 } },
+  "厄年": { type: "bench", prob: 0.50, desc: "ベンチ50%で味方スタ・コン・頭脳-5、パワー・スピン・ピッチ+7", bench: { sta: -5, ctl: -5, int: -5, pow: 7, spn: 7, pit: 7 } },
+  "〇〇ちゃんかわいい": { type: "both", prob: 0.50, benchProb: 0.50, desc: "50%で相手全ステ-5（益富/安東/秋田/沢田相手なら100%で-8）", oppAll: -5 },
+  "怪我の功名": { type: "bench", prob: 0.40, desc: "ベンチ40%で相手の特能効果を全て無効化", nullifyOpp: true },
+  "超前人速攻": { type: "match", prob: 0.50, desc: "50%でピッチ・パワー+20", self: { pit: 20, pow: 20 } },
+  "煽り笑い": { type: "match", prob: 0.50, desc: "50%で相手全ステ-5", oppAll: -5 },
+  "セカンドメンバー": { type: "both", prob: 0.50, benchProb: 0.30, desc: "試合50%/ベンチ30%で全ステ+5（平岡が味方なら100%）", selfAll: 5, benchAll: 5 },
+  "悪運": { type: "match", prob: 0.35, desc: "35%で相手全ステ-6", oppAll: -6 },
+  "コントロール〇": { type: "match", prob: 0.50, desc: "50%でコントロール+10", self: { ctl: 10 } },
+  "超怪力": { type: "match", prob: 0.50, desc: "50%でパワー・ピッチ+20", self: { pow: 20, pit: 20 } },
+  "ベストベンチ": { type: "bench", prob: 0.50, desc: "ベンチ50%で出場選手全ステ+5", benchAll: 5 },
+  "エースコンビ": { type: "both", prob: 0.50, benchProb: 0.40, desc: "全ステ+5（味方にエースコンビ持ちがいれば100%）", selfAll: 5, benchAll: 5 },
+  "緩急": { type: "match", prob: 0.50, desc: "50%で相手コントロール・ピッチ-6", opp: { ctl: -6, pit: -6 } },
+  "あれは勝てたわBy製作者": { type: "match", prob: 0.50, desc: "50%で相手全ステ-5", oppAll: -5 },
+  "クリープハイプ": { type: "bench", prob: 0.80, desc: "ベンチ80%で相手全ステ-7", oppAll: -7 },
+  "超後輩": { type: "bench", prob: 0.80, desc: "ベンチ時同校選手がいれば80%で全ステ+5", benchAll: 5 },
+  "初級打ち": { type: "match", prob: 0.60, desc: "60%でコントロール・ピッチ・テクニック+10", self: { ctl: 10, pit: 10, tec: 10 } },
+  "対エース": { type: "match", prob: 0.50, desc: "50%で相手全ステ-4", oppAll: -4 },
+  "超同級生": { type: "both", prob: 0.60, benchProb: 0.40, desc: "試合60%頭脳・テク・サーブ+10 / ベンチ40%全ステ+5", self: { int: 10, tec: 10, srv: 10 }, benchAll: 5 },
+  "元エース": { type: "both", prob: 0.50, benchProb: 0.40, desc: "試合50%全ステ+5 / ベンチ40%全ステ+5", selfAll: 5, benchAll: 5 },
+  "backnumber": { type: "bench", prob: 0.40, desc: "ベンチ40%で味方全ステ+10", benchAll: 10 },
+  "チキータ": { type: "match", prob: 0.50, desc: "50%でコントロール・スピン・テクニック+10", self: { ctl: 10, spn: 10, tec: 10 } },
+  "勝利請負人": { type: "match", prob: 1.00, desc: "5番起用＆2-2時100%で全ステ+5", selfAll: 5 },
+  "ちゃぶ台返し": { type: "match", prob: 0.50, desc: "セット被取以降50%で相手コン・頭脳・ピッチ-5", opp: { ctl: -5, int: -5, pit: -5 } },
+  "フリック": { type: "match", prob: 0.50, desc: "50%でピッチ・テクニック・パワー+10", self: { pit: 10, tec: 10, pow: 10 } },
+  "ブロック〇": { type: "match", prob: 0.40, desc: "40%でテクニック・頭脳・コントロール+5", self: { tec: 5, int: 5, ctl: 5 } },
+  "家庭科最下位": { type: "match", prob: 0.40, desc: "40%で相手全ステ-5", oppAll: -5 },
+  "パソコン": { type: "bench", prob: 0.50, desc: "ベンチ50%で出場選手頭脳+15", bench: { int: 15 } },
+  "キル集": { type: "bench", prob: 0.50, desc: "ベンチ50%で出場選手パワー・ピッチ・コントロール+10", bench: { pow: 10, pit: 10, ctl: 10 } },
+  "根性〇": { type: "match", prob: 0.50, desc: "50%でスタミナ・コントロール・ピッチ+5", self: { sta: 5, ctl: 5, pit: 5 } },
+  "安定感〇": { type: "match", prob: 0.50, desc: "50%で相手からのデバフ無効化", immuneDebuff: true },
+  "全国": { type: "match", prob: 0.60, desc: "60%で相手コントロール・テクニック・頭脳-10", opp: { ctl: -10, tec: -10, int: -10 } },
+  "強メンタル": { type: "match", prob: 0.50, desc: "前セット被取時50%で全ステ+5", selfAll: 5 },
+  "豪運": { type: "match", prob: 0.30, desc: "30%で全ステ+10", selfAll: 10 },
+  "超Sayーho": { type: "bench", prob: 0.60, desc: "ベンチ60%で出場選手全ステ+7", benchAll: 7 },
+  "アンチ": { type: "match", prob: 0.50, desc: "50%で相手全ステ-5", oppAll: -5 },
+  "癖ありサーブ": { type: "match", prob: 0.50, desc: "50%でサーブ+30", self: { srv: 30 } },
+  "人柄◎": { type: "bench", prob: 0.50, desc: "ベンチ50%で出場選手全ステ+5", benchAll: 5 },
+  "サーブ〇": { type: "match", prob: 0.50, desc: "50%でサーブ・コントロール+10", self: { srv: 10, ctl: 10 } },
+  "ヒョロざこメガネ": { type: "bench", prob: 0.50, desc: "ベンチ50%で出場選手全ステ+5", benchAll: 5 },
+  "過去の俺": { type: "bench", prob: 0.50, desc: "ベンチ50%で相手全ステ-5", oppAll: -5 },
+  "ダブルス要因": { type: "match", prob: 0.50, desc: "50%（ダブルス100%）で全ステ+5〜10", selfAll: 8 },
+  "全勝阻止": { type: "match", prob: 0.70, desc: "チーム負け越し時70%で相手全ステ-7", oppAll: -7 },
+  "ほぼオールフォア": { type: "match", prob: 0.50, desc: "50%でピッチ・パワー・テクニック+7", self: { pit: 7, pow: 7, tec: 7 } },
+  "LOVE＆Peace": { type: "bench", prob: 0.60, desc: "ベンチ60%で出場選手全ステ+10", benchAll: 10 },
+  "超真面目": { type: "both", prob: 0.50, benchProb: 0.50, desc: "試合・ベンチ50%で相手全ステ-5", oppAll: -5 },
+  "超メガネ": { type: "match", prob: 0.50, desc: "50%で相手全ステ-5、自身頭脳+10", oppAll: -5, self: { int: 10 } },
+  "孤高のエース": { type: "both", prob: 0.60, benchProb: 0.30, desc: "試合60%コン・スピン・テク・スタ+5（他エース不在なら100%全ステ+5）", self: { ctl: 5, spn: 5, tec: 5, sta: 5 }, benchAll: 3 },
+  "森岡の覚醒": { type: "bench", prob: 0.40, desc: "ベンチ40%で出場選手全ステ+5＆デバフ無効化", benchAll: 5, immuneDebuff: true },
+  "上岡清水タッグ": { type: "bench", prob: 0.30, desc: "ベンチ30%で出場選手全ステ+5（対玉島高校なら相手全ステ-2追加）", benchAll: 5 },
+  "期待のエース": { type: "both", prob: 0.50, benchProb: 0.30, desc: "試合50%全ステ+5 / ベンチ30%全ステ+3", selfAll: 5, benchAll: 3 },
+  "下克上": { type: "match", prob: 0.45, desc: "45%で全ステ-3 / 不発55%で全ステ+4", selfAll: -3, failSelfAll: 4 },
+  "スーパーエース": { type: "both", prob: 0.50, benchProb: 0.30, desc: "試合50%全ステ+5 / ベンチ30%全ステ+3（エース3人以上で70%+7）", selfAll: 5, benchAll: 3 },
+  "常勝": { type: "match", prob: 0.50, desc: "50%で全ステ+4", selfAll: 4 },
+  "３点差ついたらタイムとってください": { type: "match", prob: 0.40, desc: "40%で相手の特能を全て消す", nullifyOpp: true },
+  "超ベンチ": { type: "bench", prob: 0.60, desc: "ベンチ60%で味方全ステ+5、100%で特能発動率+5%", benchAll: 5, probBoost: 0.05 },
+  "モンスター飲みすぎて...": { type: "match", prob: 0.50, desc: "50%でテク・頭脳・コン-10、パワー・スピン・スタミナ+15", self: { tec: -10, int: -10, ctl: -10, pow: 15, spn: 15, sta: 15 } },
+  "キモい×キモい": { type: "match", prob: 0.40, desc: "40%で相手全ステ-3＆相手特能全消去", oppAll: -3, nullifyOpp: true },
+  "ダブルエース": { type: "both", prob: 1.00, benchProb: 1.00, desc: "試合・ベンチ100%で全ステ+5（益富・安東シナジー）", selfAll: 5, benchAll: 5 },
+  "威圧感": { type: "match", prob: 0.40, desc: "40%で相手全ステ-3", oppAll: -3 },
+  "負けず嫌い": { type: "match", prob: 0.40, desc: "40%で全ステ+5", selfAll: 5 },
+  "超ミート": { type: "match", prob: 0.50, desc: "50%でパワー・ピッチ・テクニック+5", self: { pow: 5, pit: 5, tec: 5 } },
+  "サボり": { type: "match", prob: 0.40, desc: "40%でパワー・スピン・ピッチ+10、頭脳・コン・テク-5", self: { pow: 10, spn: 10, pit: 10, int: -5, ctl: -5, tec: -5 } },
+  "2代目シーミラー": { type: "match", prob: 0.60, desc: "60%でスピン・コントロール・ピッチ・テクニック+7", self: { spn: 7, ctl: 7, pit: 7, tec: 7 } },
+  "秘技課題やらせ": { type: "both", prob: 0.50, benchProb: 0.50, desc: "50%で全ステ+5、相手頭脳・スタミナ-10", selfAll: 5, opp: { int: -10, sta: -10 } },
+  "対ロビング×": { type: "match", prob: 0.50, desc: "50%で自身全ステ-5 / 不発時相手全ステ-5", selfAll: -5, failOppAll: -5 },
+  "中陣カウンター": { type: "match", prob: 0.60, desc: "60%でピッチ・コントロール・パワー・テクニック+7", self: { pit: 7, ctl: 7, pow: 7, tec: 7 } },
+  "三兄弟のセンス担当": { type: "both", prob: 0.50, benchProb: 0.50, desc: "50%でテクニック・頭脳・コントロール+10", self: { tec: 10, int: 10, ctl: 10 }, bench: { tec: 10, int: 10, ctl: 10 } },
+  "ぶんぶん丸": { type: "match", prob: 0.50, desc: "50%でパワー+12、コントロール-5", self: { pow: 12, ctl: -5 } },
+  "超ネットイン": { type: "match", prob: 0.60, desc: "60%で相手コン・スタ・テク・頭脳-5", opp: { ctl: -5, sta: -5, tec: -5, int: -5 } },
+  "メガネ": { type: "match", prob: 0.50, desc: "50%でパワー・ピッチ・頭脳+10＆デバフ無効化", self: { pow: 10, pit: 10, int: 10 }, immuneDebuff: true },
+  "うざくてキモイ": { type: "match", prob: 0.40, desc: "40%で相手全ステ-4、自身全ステ+3", oppAll: -4, selfAll: 3 },
+  "超エース": { type: "both", prob: 0.60, benchProb: 0.30, desc: "試合60%コン・スピン・テク・スタ+5 / ベンチ30%全ステ+3", self: { ctl: 5, spn: 5, tec: 5, sta: 5 }, benchAll: 3 },
+  "デスカット": { type: "match", prob: 0.50, desc: "50%で相手コントロール・スタミナ・パワー-5", opp: { ctl: -5, sta: -5, pow: -5 } },
+  "ペロペロ": { type: "match", prob: 0.40, desc: "40%で相手テクニック・頭脳・サーブ-5", opp: { tec: -5, int: -5, srv: -5 } },
+  "超緩急": { type: "match", prob: 0.60, desc: "60%で相手テクニック・ピッチ・コントロール-10", opp: { tec: -10, pit: -10, ctl: -10 } },
+  "幽霊部員◎": { type: "bench", prob: 0.60, desc: "ベンチ60%で出場選手全ステ+5、相手全ステ-5", benchAll: 5, oppAll: -5 },
+  "ビブラートの鬼": { type: "both", prob: 0.60, benchProb: 0.60, desc: "60%で相手全ステ-10", oppAll: -10 },
+  "髪と名前同じなのに、、": { type: "both", prob: 0.50, benchProb: 0.50, desc: "50%で全ステ+10", selfAll: 10 },
+  "超たらし": { type: "both", prob: 0.60, benchProb: 0.60, desc: "60%（益富/安東/沢田/秋田相手80%で-15）で相手全ステ-10", oppAll: -10 },
+  "骨折サーブ": { type: "match", prob: 0.60, desc: "セット被取時60%でサーブ・頭脳・コン・テク+10", self: { srv: 10, int: 10, ctl: 10, tec: 10 } }
+};
+
+// 全選手・監督マスターデータ
+const PLAYERS_DB = [
+  { id: "p01", name: "武田 遥斗", school: "商大付", clubs: ["商大付"], zenkoku: false, stats: [80,75,75,85,75,75,75,75], skills: ["超一発", "オールラウンダー", "一閃"] },
+  { id: "p02", name: "河野 健翔", school: "総社東", clubs: ["総社東"], zenkoku: false, stats: [75,80,80,80,80,80,80,80], skills: ["歴戦のエース", "オールラウンダー", "中の上の群れの上"] },
+  { id: "p03", name: "那須 湊介", school: "総社東", clubs: ["総社東"], zenkoku: false, stats: [70,75,75,75,75,75,75,75], skills: ["超オールラウンダー", "コース〇"] },
+  { id: "p04", name: "綱島 大倭", school: "商大付", clubs: ["商大付"], zenkoku: false, stats: [70,80,80,75,75,75,75,75], skills: ["超テク男", "コース〇", "流し"] },
+  { id: "p05", name: "宗田 翔玖", school: "商大付", clubs: ["商大付"], zenkoku: false, stats: [70,80,80,75,80,70,80,60], skills: ["次世代エース", "生意気な超新星", "応援&煽り"] },
+  { id: "p06", name: "山本 寛土", school: "総社東", clubs: ["総社東"], zenkoku: false, stats: [70,70,70,70,70,70,70,70], skills: ["典型的な中の上", "応援", "玉高においで"] },
+  { id: "p07", name: "延岡 佑輔", school: "商大付", clubs: ["商大付"], zenkoku: false, stats: [90,70,75,90,70,70,70,70], skills: ["超一発", "チビデブセンター分け", "スカし屋"] },
+  { id: "p08", name: "藤田 醍弥", school: "商大付", clubs: ["商大付"], zenkoku: false, stats: [70,75,75,70,70,70,75,70], skills: ["超変則", "イキリ×キモイ"] },
+  { id: "p09", name: "益富 安希", school: "玉島高校", clubs: ["玉島高校", "乙島TC"], zenkoku: true, stats: [85,80,75,80,75,70,75,70], skills: ["ダブルエース", "威圧感", "負けず嫌い"] },
+  { id: "p10", name: "安東 選手", school: "玉島高校", clubs: ["玉島高校", "乙島TC"], zenkoku: true, stats: [80,80,75,80,75,70,75,70], skills: ["ダブルエース", "超ミート", "サボり"] },
+  { id: "p11", name: "三宅 理登", school: "玉島高校", clubs: ["玉島高校", "乙島TC"], zenkoku: true, stats: [80,80,80,80,80,75,80,75], skills: ["超エース", "コース〇", "応援"] },
+  { id: "p12", name: "滝沢 尚也", school: "玉島高校", clubs: ["玉島高校", "乙島TC"], zenkoku: false, stats: [60,70,70,60,50,50,50,50], skills: ["幽霊部員◎", "ビブラートの鬼", "髪と名前同じなのに、、"] },
+  { id: "p13", name: "藤井 選手", school: "その他", clubs: ["その他"], zenkoku: false, stats: [75,75,80,75,75,80,80,75], skills: ["超経験", "エース", "水野監督"] },
+  { id: "p14", name: "清水 選手", school: "玉島高校", clubs: ["玉島高校", "乙島TC"], zenkoku: false, stats: [75,75,75,75,75,75,80,75], skills: ["スター性〇", "しみっちチャンネル", "水野監督"] },
+  { id: "p15", name: "田中 翔也", school: "水島工業", clubs: ["水島工業", "乙島TC"], zenkoku: false, stats: [85,75,75,80,80,75,80,75], skills: ["大番狂わせ", "違反ラバー", "ゾーン"] },
+  { id: "p16", name: "小谷 要人", school: "金光学園", clubs: ["金光学園"], zenkoku: false, stats: [65,70,70,70,70,60,75,85], skills: ["超常識人", "ミート", "応援"] },
+  { id: "p17", name: "岸 亮太郎", school: "金光学園", clubs: ["金光学園"], zenkoku: false, stats: [70,70,75,65,80,70,70,80], skills: ["レギュラーの意地", "岡大志望", "水野監督"] },
+  { id: "p18", name: "嵩本 照将", school: "水島工業", clubs: ["水島工業"], zenkoku: false, stats: [75,80,80,70,75,65,70,70], skills: ["レギュラーの意地", "コース〇", "ダケモン"] },
+  { id: "p19", name: "小山 尚志", school: "商大付", clubs: ["商大付"], zenkoku: false, stats: [60,80,80,70,80,70,90,85], skills: ["超変化", "いぶし銀", "コース〇"] },
+  { id: "p20", name: "江村 愛斗", school: "水島工業", clubs: ["水島工業"], zenkoku: false, stats: [65,85,80,70,85,70,85,70], skills: ["超カットマン", "伸び〇", "スイッチ"] },
+  { id: "p21", name: "寒竹 将太", school: "水島工業", clubs: ["水島工業"], zenkoku: false, stats: [85,75,75,75,75,70,70,70], skills: ["レギュラーの意地", "パワーヒッター", "理登キラー"] },
+  { id: "p22", name: "大橋 主弥", school: "倉敷商業", clubs: ["倉敷商業"], zenkoku: false, stats: [75,80,80,75,80,85,80,75], skills: ["ビックエース", "オールラウンダー", "コース〇"] },
+  { id: "p23", name: "加地 遥斗", school: "玉島高校", clubs: ["玉島高校", "金光TC"], zenkoku: false, stats: [65,60,50,55,60,70,60,60], skills: ["僕天才なんで", "部内戦の鬼", "応援"] },
+  { id: "p24", name: "戸田 春輝", school: "玉島高校", clubs: ["玉島高校"], zenkoku: false, stats: [60,60,60,50,70,50,60,50], skills: ["三兄弟の兄", "引っ張られ役", "帯同審判員"] },
+  { id: "p25", name: "小野 義人", school: "玉島高校", clubs: ["玉島高校", "全国経験者"], zenkoku: true, stats: [50,55,65,55,60,60,60,65], skills: ["厄年", "〇〇ちゃんかわいい", "怪我の功名"] },
+  { id: "p26", name: "安藤 綾", school: "金光学園", clubs: ["金光学園"], zenkoku: false, stats: [80,70,70,85,75,70,70,70], skills: ["超前人速攻", "煽り笑い", "水野監督"] },
+  { id: "p27", name: "皆木 翔太", school: "岡山東商業", clubs: ["岡山東商業"], zenkoku: false, stats: [75,75,75,75,75,75,75,75], skills: ["セカンドメンバー", "悪運", "コントロール〇"] },
+  { id: "p28", name: "小池 友斗", school: "商大付", clubs: ["商大付"], zenkoku: false, stats: [80,75,70,75,70,85,70,60], skills: ["超怪力", "ベストベンチ", "応援"] },
+  { id: "p29", name: "横山 颯", school: "白陵", clubs: ["白陵"], zenkoku: false, stats: [75,85,75,70,75,70,80,75], skills: ["エースコンビ", "緩急", "あれは勝てたわBy製作者"] },
+  { id: "p30", name: "小幡 玲生", school: "水島工業", clubs: ["水島工業"], zenkoku: false, stats: [50,60,55,50,70,55,65,70], skills: ["超カットマン", "応援", "クリープハイプ"] },
+  { id: "p31", name: "北原 颯太", school: "玉島高校", clubs: ["玉島高校", "乙島TC", "先輩コンボ"], zenkoku: false, stats: [65,70,75,75,80,70,80,70], skills: ["超後輩", "初級打ち", "対エース", "応援"] },
+  { id: "p32", name: "小山 諒豪", school: "玉島高校", clubs: ["玉島高校", "乙島TC"], zenkoku: false, stats: [75,80,85,75,85,70,80,80], skills: ["超同級生", "元エース", "backnumber"] },
+  { id: "p33", name: "山本 英輝", school: "その他", clubs: ["その他"], zenkoku: false, stats: [75,80,80,75,75,75,80,75], skills: ["チキータ", "勝利請負人", "ちゃぶ台返し"] },
+  { id: "p34", name: "岸野 蓮央", school: "その他", clubs: ["その他"], zenkoku: false, stats: [75,75,75,80,75,70,80,75], skills: ["フリック", "ブロック〇", "家庭科最下位", "応援"] },
+  { id: "p35", name: "松原 選手", school: "その他", clubs: ["その他"], zenkoku: false, stats: [65,65,70,65,70,65,70,85], skills: ["応援", "パソコン", "キル集"] },
+  { id: "p36", name: "小橋 選手", school: "その他", clubs: ["その他"], zenkoku: false, stats: [70,70,75,75,80,70,75,70], skills: ["応援", "根性〇", "初級打ち"] },
+  { id: "p37", name: "下郡 想士", school: "玉島高校", clubs: ["玉島高校"], zenkoku: false, stats: [70,70,75,75,80,70,75,75], skills: ["応援", "根性〇", "安定感〇"] },
+  { id: "p38", name: "佐藤 選手", school: "その他", clubs: ["その他", "全国経験者"], zenkoku: true, stats: [75,75,80,75,75,75,80,80], skills: ["全国", "コース〇"] },
+  { id: "p39", name: "武田 浩希", school: "岡山工業", clubs: ["岡山工業"], zenkoku: false, stats: [75,80,70,80,75,80,75,75], skills: ["超一発", "強メンタル", "豪運"] },
+  { id: "p40", name: "金子 由幸", school: "金光学園", clubs: ["金光学園"], zenkoku: false, stats: [70,60,60,65,75,65,60,75], skills: ["超Sayーho", "アンチ", "応援"] },
+  { id: "p41", name: "横山 大虎", school: "岡山城東", clubs: ["岡山城東"], zenkoku: false, stats: [80,75,75,70,80,80,75,75], skills: ["癖ありサーブ", "人柄◎", "サーブ〇"] },
+  { id: "p42", name: "土居川 柊斗", school: "岡山工業", clubs: ["岡山工業"], zenkoku: false, stats: [60,60,60,60,60,60,60,60], skills: ["ヒョロざこメガネ", "過去の俺", "応援"] },
+  { id: "p43", name: "永井 蒼馬", school: "総社東", clubs: ["総社東"], zenkoku: false, stats: [70,75,75,75,75,70,75,75], skills: ["ダブルス要因", "全勝阻止", "応援"] },
+  { id: "p44", name: "成美 遼", school: "岡山東商業", clubs: ["岡山東商業"], zenkoku: false, stats: [75,80,75,75,75,70,80,70], skills: ["ほぼオールフォア", "超変化", "LOVE＆Peace"] },
+  { id: "p45", name: "川上 耕平", school: "商大付", clubs: ["商大付"], zenkoku: false, stats: [65,75,75,80,75,70,85,75], skills: ["超真面目", "安定感〇", "応援"] },
+  { id: "p46", name: "春木 がく", school: "水島工業", clubs: ["水島工業"], zenkoku: false, stats: [70,70,75,70,70,70,75,80], skills: ["超メガネ", "オールラウンダー", "応援"] },
+  { id: "p47", name: "神社 正和", school: "玉島高校", clubs: ["玉島高校"], zenkoku: false, stats: [75,80,80,75,80,80,80,75], skills: ["孤高のエース", "サーブ〇", "森岡の覚醒"] },
+  { id: "p48", name: "尾嶋 選手", school: "その他", clubs: ["その他"], zenkoku: false, stats: [75,75,75,75,75,75,75,75], skills: ["超オールラウンダー", "コース〇", "上岡清水タッグ"] },
+  { id: "p49", name: "吉富 千翔", school: "その他", clubs: ["その他", "全国経験者"], zenkoku: true, stats: [70,75,80,70,75,70,75,90], skills: ["超オールラウンダー", "安定感〇", "全国"] },
+  { id: "p50", name: "山本 百春", school: "その他", clubs: ["その他"], zenkoku: false, stats: [75,75,75,75,75,75,75,75], skills: ["期待のエース", "安定感〇", "下克上"] },
+  { id: "p51", name: "平松 選手", school: "その他", clubs: ["その他"], zenkoku: false, stats: [75,75,75,75,75,75,75,75], skills: ["超オールラウンダー", "安定感〇", "応援"] },
+  { id: "p52", name: "桐野 滉大", school: "全国経験者", clubs: ["全国経験者"], zenkoku: true, stats: [70,75,80,85,80,70,80,85], skills: ["スーパーエース", "常勝", "３点差ついたらタイムとってください"] },
+  { id: "p53", name: "小林 優希(粒)", school: "その他", clubs: ["その他"], zenkoku: false, stats: [50,85,80,50,60,100,80,30], skills: ["超ベンチ", "モンスター飲みすぎて...", "キモい×キモい"] },
+  { id: "p54", name: "久田 桜輝", school: "玉島高校", clubs: ["玉島高校", "金光TC"], zenkoku: false, stats: [60,70,85,70,60,65,80,60], skills: ["2代目シーミラー", "秘技課題やらせ", "対ロビング×"] },
+  { id: "p55", name: "三宅 紘夢", school: "玉島高校", clubs: ["玉島高校", "金光TC", "先輩コンボ"], zenkoku: false, stats: [75,75,60,70,80,60,65,70], skills: ["中陣カウンター", "三兄弟のセンス担当", "ぶんぶん丸"] },
+  { id: "p56", name: "川上 雄大", school: "その他", clubs: ["その他"], zenkoku: false, stats: [75,75,75,75,75,75,80,80], skills: ["超ネットイン", "メガネ", "うざくてキモイ"] },
+  { id: "p57", name: "林 選手", school: "その他", clubs: ["その他"], zenkoku: false, stats: [75,80,80,75,80,75,80,75], skills: ["超エース", "デスカット", "ペロペロ"] },
+  { id: "p58", name: "守安 選手", school: "その他", clubs: ["その他"], zenkoku: false, stats: [70,80,80,75,75,75,80,80], skills: ["超緩急", "コース〇"] },
+  { id: "p59", name: "竹昌 彰人", school: "青陵高校", clubs: ["青陵高校"], zenkoku: false, stats: [75,70,70,75,70,70,80,80], skills: ["超たらし", "超ミート", "骨折サーブ"] }
+];
+
+function hydratePlayer(raw) {
+  const obj = { ...raw };
+  STAT_KEYS.forEach((k, idx) => obj[k] = raw.stats[idx]);
+  obj.total = raw.stats.reduce((a, b) => a + b, 0);
+  return obj;
+}
+const MASTER_PLAYERS = PLAYERS_DB.map(hydratePlayer);
+
+/* ==========================================================================
+   2. PERSISTENT STATE (トーナメント育成データ等の永続化ストレージ)
+   ========================================================================== */
+const STORAGE_KEY = "tt_blind_draft_save_v1";
+let persistentState = {
+  seasonIdx: 0,
+  seasons: ["春季県大会", "インターハイ予選", "秋季新人戦", "全国選抜大会"],
+  points: 100,
+  bonusStats: {} // { playerId: { pow: 2, ... } }
+};
+
+function loadPersistentState() {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY);
+    if (raw) persistentState = { ...persistentState, ...JSON.parse(raw) };
+  } catch (e) {}
+}
+function savePersistentState() {
+  localStorage.setItem(STORAGE_KEY, JSON.stringify(persistentState));
+}
+function resetTourneyData() {
+  persistentState = { seasonIdx: 0, seasons: ["春季県大会", "インターハイ予選", "秋季新人戦", "全国選抜大会"], points: 100, bonusStats: {} };
+  savePersistentState();
+  renderTourney();
+}
+
+/* ==========================================================================
+   3. COMBO ENGINE (学校・属性・全国経験者等のチームコンボ判定)
+   ========================================================================== */
+function computeTeamCombos(players) {
+  const activeCombos = [];
+
+  // 全国経験者コンボ
+  const zenkokuCount = players.filter(p => p.zenkoku || p.clubs.includes("全国経験者")).length;
+  if (zenkokuCount >= 3) {
+    activeCombos.push({ name: "全国経験者トリオ", effect: "チーム全員の頭脳・メンタル +15%", statMult: { int: 1.15 } });
+  }
+
+  // 乙島TCコンボ（5人以上で全ステ+5）
+  const otojimaCount = players.filter(p => p.clubs.includes("乙島TC")).length;
+  if (otojimaCount >= 5) {
+    activeCombos.push({ name: "乙島TCの結束 (5名以上)", effect: "チーム全員の全ステ +5", flatAll: 5 });
+  }
+
+  // 先輩のちょっと良いとこ見てみたーいコンボ
+  const senpaiCount = players.filter(p => p.clubs.includes("先輩コンボ")).length;
+  if (senpaiCount >= 2) {
+    activeCombos.push({ name: "先輩のちょっと良いとこ見てみたーい", effect: "全ステ +4", flatAll: 4 });
+  }
+
+  // 学校別コンボ
+  const schoolCounts = {};
+  players.forEach(p => {
+    schoolCounts[p.school] = (schoolCounts[p.school] || 0) + 1;
+  });
+  for (const [school, count] of Object.entries(schoolCounts)) {
+    if (school !== "その他" && count >= 3) {
+      activeCombos.push({
+        name: `${school}の絆 (${count}名)`,
+        effect: `${school}出身選手の全能力 +5`,
+        targetSchool: school,
+        flatAll: 5
+      });
+    }
+  }
+  return activeCombos;
+}
+
+/* ==========================================================================
+   4. VIEW SWITCHING (画面遷移管理)
+   ========================================================================== */
+function switchView(viewName) {
+  document.querySelectorAll('.view').forEach(v => v.classList.remove('active'));
+  document.getElementById(`view-${viewName}`).classList.add('active');
+  document.querySelectorAll('#main-nav button').forEach(b => {
+    b.classList.toggle('active', b.dataset.view === viewName);
+  });
+  if (viewName === 'tourney') renderTourney();
+  if (viewName === 'dex') renderDex();
+}
+
+/* ==========================================================================
+   5. DRAFT & SYNC ENGINE (ブラインドドラフト logic & オンライン同期/P2P)
+   ========================================================================== */
+const netState = {
+  isOnline: false,
+  role: null, // 'host' | 'guest'
+  peer: null,
+  conn: null,
+  roomCode: ""
+};
+
+const gameState = {
+  round: 1,
+  maxRounds: 8,
+  myRoster: [],
+  oppRoster: [],
+  selectedCandidateId: null,
+  myPickLocked: null,
+  oppPickLocked: null,
+  myOrder: null,
+  oppOrder: null,
+  rngSeed: Date.now()
+};
+
+// シード付き疑似乱数（P2P間で試合結果を完全一致させるため）
+function seededRandom() {
+  gameState.rngSeed = (gameState.rngSeed * 9301 + 49297) % 233280;
+  return gameState.rngSeed / 233280;
+}
+
+function generateRoomCode() {
+  const chars = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+  let code = "";
+  for (let i = 0; i < 4; i++) code += chars[Math.floor(Math.random() * chars.length)];
+  return code;
+}
+
+function createOnlineRoom() {
+  if (netState.peer) netState.peer.destroy();
+  const code = generateRoomCode();
+  const peerId = `tt-blind-draft-${code}`;
+  netState.role = 'host';
+  netState.roomCode = code;
+
+  document.getElementById('host-room-info').style.display = 'block';
+  document.getElementById('my-room-code').textContent = code;
+  document.getElementById('host-wait-msg').textContent = "P2Pネットワークに接続中...";
+
+  const peer = new Peer(peerId);
+  netState.peer = peer;
+
+  peer.on('open', () => {
+    document.getElementById('host-wait-msg').textContent = "準備完了！対戦相手の参加を待っています...";
+  });
+
+  peer.on('connection', (conn) => {
+    netState.conn = conn;
+    netState.isOnline = true;
+    setupConnectionHandlers(conn);
+    conn.on('open', () => {
+      const seed = Math.floor(Math.random() * 100000);
+      gameState.rngSeed = seed;
+      sendNet({ type: 'START_DRAFT', seed });
+      initDraftSession(true);
+    });
+  });
+
+  peer.on('error', (err) => {
+    alert("通信エラーが発生しました: " + err.type);
+  });
+}
+
+function joinOnlineRoom() {
+  const code = document.getElementById('join-code-input').value.trim().toUpperCase();
+  if (code.length < 4) return alert("4桁の合言葉を入力してください。");
+  if (netState.peer) netState.peer.destroy();
+
+  netState.role = 'guest';
+  netState.roomCode = code;
+  document.getElementById('guest-status-msg').textContent = "ホストに接続中...";
+
+  const peer = new Peer();
+  netState.peer = peer;
+
+  peer.on('open', () => {
+    const conn = peer.connect(`tt-blind-draft-${code}`);
+    netState.conn = conn;
+    setupConnectionHandlers(conn);
+  });
+
+  peer.on('error', (err) => {
+    document.getElementById('guest-status-msg').textContent = "接続失敗：合言葉を確認してください (" + err.type + ")";
+  });
+}
+
+function setupConnectionHandlers(conn) {
+  conn.on('data', (msg) => {
+    if (msg.type === 'START_DRAFT') {
+      netState.isOnline = true;
+      gameState.rngSeed = msg.seed;
+      initDraftSession(true);
+    }
+    else if (msg.type === 'DRAFT_PICK') {
+      gameState.oppPickLocked = msg.playerId;
+      updateDraftStatusText();
+      checkDraftRoundResolution();
+    }
+    else if (msg.type === 'DRAFT_RESOLVE') {
+      // ホストの競合抽選結果を受信して反映
+      applyDraftResolution(msg.guestGotId, msg.hostGotId, msg.nextRound, msg.conflictMsg);
+    }
+    else if (msg.type === 'ORDER_LOCKED') {
+      gameState.oppOrder = msg.order;
+      document.getElementById('order-sync-status').textContent = "相手はオーダーを確定しました！";
+      checkStartTeamMatch();
+    }
+    else if (msg.type === 'MATCH_ACTION') {
+      executeMatchCommand(msg.action, false);
+    }
+  });
+
+  conn.on('close', () => {
+    alert("対戦相手との接続が切断されました。");
+    netState.isOnline = false;
+  });
+}
+
+function sendNet(payload) {
+  if (netState.isOnline && netState.conn && netState.conn.open) {
+    netState.conn.send(payload);
+  }
+}
+
+function startCpuMatch() {
+  netState.isOnline = false;
+  netState.role = 'host';
+  gameState.rngSeed = Date.now();
+  initDraftSession(false);
+}
+
+function initDraftSession(isOnline) {
+  gameState.round = 1;
+  gameState.myRoster = [];
+  gameState.oppRoster = [];
+  gameState.selectedCandidateId = null;
+  gameState.myPickLocked = null;
+  gameState.oppPickLocked = null;
+  gameState.myOrder = null;
+  gameState.oppOrder = null;
+
+  document.getElementById('draft-mode-label').textContent = isOnline ? `🌐 オンライン対戦 (合言葉: ${netState.roomCode})` : "🤖 CPU対戦モード";
+  populateSchoolFilter();
+  renderDraftPool();
+  updateRosterUI();
+  switchView('draft');
+}
+
+function populateSchoolFilter() {
+  const sel = document.getElementById('draft-filter-school');
+  const schools = ["ALL", ...new Set(MASTER_PLAYERS.map(p => p.school))];
+  sel.innerHTML = schools.map(s => `<option value="${s}">${s === "ALL" ? "すべての所属" : s}</option>`).join('');
+}
+
+function renderDraftPool() {
+  const filter = document.getElementById('draft-filter-school').value;
+  const takenIds = new Set([...gameState.myRoster, ...gameState.oppRoster].map(p => p.id));
+  const pool = MASTER_PLAYERS.filter(p => filter === "ALL" || p.school === filter);
+
+  const grid = document.getElementById('draft-pool-grid');
+  grid.innerHTML = pool.map(p => {
+    const isTaken = takenIds.has(p.id);
+    const isSel = gameState.selectedCandidateId === p.id;
+    return `
+      <div class="player-card ${isTaken ? 'taken' : ''} ${isSel ? 'selected' : ''}" onclick="selectDraftCandidate('${p.id}')">
+        <div style="display:flex;justify-content:space-between;align-items:center;">
+          <strong>${p.name}</strong>
+          <span class="badge">${p.school}</span>
+        </div>
+        <div style="font-size:0.75rem;color:var(--muted);">合計値: ${p.total} ${p.zenkoku ? '｜<span style="color:#d97706;font-weight:bold;">全国経験</span>' : ''}</div>
+        <div class="stat-grid">
+          ${STAT_KEYS.map(k => `<div>${STAT_LABELS[k]}:<b>${p[k]}</b></div>`).join('')}
+        </div>
+        <div>${p.skills.map(s => `<span class="skill-tag">${s}</span>`).join('')}</div>
+      </div>
+    `;
+  }).join('');
+}
+
+function selectDraftCandidate(id) {
+  if (gameState.myPickLocked) return;
+  gameState.selectedCandidateId = id;
+  document.getElementById('btn-confirm-pick').disabled = false;
+  renderDraftPool();
+}
+
+function confirmDraftPick() {
+  if (!gameState.selectedCandidateId || gameState.myPickLocked) return;
+  gameState.myPickLocked = gameState.selectedCandidateId;
+  document.getElementById('btn-confirm-pick').disabled = true;
+
+  if (netState.isOnline) {
+    sendNet({ type: 'DRAFT_PICK', playerId: gameState.myPickLocked });
+    updateDraftStatusText();
+    checkDraftRoundResolution();
+  } else {
+    // CPUのブラインド指名
+    const takenIds = new Set([...gameState.myRoster, ...gameState.oppRoster].map(p => p.id));
+    const avail = MASTER_PLAYERS.filter(p => !takenIds.has(p.id));
+    avail.sort((a, b) => b.total - a.total);
+    const topPool = avail.slice(0, Math.min(6, avail.length));
+    const cpuPick = topPool[Math.floor(seededRandom() * topPool.length)];
+    gameState.oppPickLocked = cpuPick.id;
+    checkDraftRoundResolution();
+  }
+}
+
+function updateDraftStatusText() {
+  const el = document.getElementById('draft-sync-status');
+  if (gameState.myPickLocked && !gameState.oppPickLocked) {
+    el.textContent = "相手の指名待ちです...";
+  } else if (!gameState.myPickLocked && gameState.oppPickLocked) {
+    el.textContent = "相手は指名済み！あなたの選択を待っています";
+  } else {
+    el.textContent = "指名する選手を1名選んでください";
+  }
+}
+
+function checkDraftRoundResolution() {
+  if (!gameState.myPickLocked || !gameState.oppPickLocked) return;
+
+  // オンライン時はホストが抽選判定を行いゲストへ同期
+  if (netState.isOnline && netState.role === 'guest') return;
+
+  const hostPickId = gameState.myPickLocked;
+  const guestPickId = gameState.oppPickLocked;
+  let hostGot = hostPickId;
+  let guestGot = guestPickId;
+  let conflictMsg = "";
+
+  if (hostPickId === guestPickId) {
+    // 指名重複 → 抽選！外れた側は残りから自動再指名
+    const takenIds = new Set([...gameState.myRoster, ...gameState.oppRoster, hostPickId].map(p => p.id || p));
+    const remain = MASTER_PLAYERS.filter(p => !takenIds.has(p.id));
+    const fallback = remain[Math.floor(seededRandom() * remain.length)];
+    const pName = MASTER_PLAYERS.find(p => p.id === hostPickId).name;
+
+    if (seededRandom() < 0.5) {
+      guestGot = fallback.id;
+      conflictMsg = `⚠️「${pName}」が重複！抽選の結果、ホストが獲得（ゲストは ${fallback.name} を獲得）`;
+    } else {
+      hostGot = fallback.id;
+      conflictMsg = `⚠️「${pName}」が重複！抽選の結果、ゲストが獲得（ホストは ${fallback.name} を獲得）`;
+    }
+  }
+
+  const nextRound = gameState.round + 1;
+  if (netState.isOnline) {
+    sendNet({ type: 'DRAFT_RESOLVE', hostGotId: hostGot, guestGotId: guestGot, nextRound, conflictMsg });
+  }
+  applyDraftResolution(hostGot, guestGot, nextRound, conflictMsg);
+}
+
+function applyDraftResolution(myNewId, oppNewId, nextRound, conflictMsg) {
+  const myP = MASTER_PLAYERS.find(p => p.id === myNewId);
+  const oppP = MASTER_PLAYERS.find(p => p.id === oppNewId);
+  if (myP) gameState.myRoster.push(myP);
+  if (oppP) gameState.oppRoster.push(oppP);
+
+  gameState.myPickLocked = null;
+  gameState.oppPickLocked = null;
+  gameState.selectedCandidateId = null;
+  gameState.round = nextRound;
+
+  updateRosterUI();
+  renderDraftPool();
+
+  if (conflictMsg) {
+    document.getElementById('draft-sync-status').textContent = conflictMsg;
+  } else {
+    document.getElementById('draft-sync-status').textContent = `獲得完了！次の巡目へ進みます`;
+  }
+
+  if (gameState.round > gameState.maxRounds) {
+    setTimeout(() => {
+      setupOrderView();
+      switchView('order');
+    }, 900);
+  } else {
+    document.getElementById('draft-round').textContent = gameState.round;
+  }
+}
+
+function updateRosterUI() {
+  document.getElementById('my-roster-count').textContent = gameState.myRoster.length;
+  document.getElementById('opp-roster-count').textContent = gameState.oppRoster.length;
+  document.getElementById('my-roster-list').innerHTML = gameState.myRoster.map(p => `<span class="badge badge-blue">${p.name} (${p.school})</span>`).join(' ') || "未獲得";
+  document.getElementById('opp-roster-list').innerHTML = gameState.oppRoster.map(p => `<span class="badge badge-red">${p.name} (${p.school})</span>`).join(' ') || "未獲得";
+
+  const combos = computeTeamCombos(gameState.myRoster);
+  document.getElementById('my-active-combos').innerHTML = combos.map(c => `<div class="badge badge-green">✨ ${c.name}: ${c.effect}</div>`).join('');
+}
+
+/* ==========================================================================
+   6. ORDER SETTING (シングルス・ダブルスのオーダー編成UI)
+   ========================================================================== */
+const ORDER_SLOTS = ['ord-s1', 'ord-s2', 'ord-d1', 'ord-d2', 'ord-s3', 'ord-s4'];
+
+function setupOrderView() {
+  ORDER_SLOTS.forEach((slotId, i) => {
+    const sel = document.getElementById(slotId);
+    sel.innerHTML = gameState.myRoster.map((p, idx) => `<option value="${p.id}" ${idx === i ? 'selected' : ''}>${p.name} (${p.school} / 計${p.total})</option>`).join('');
+  });
+  validateOrder();
+  const combos = computeTeamCombos(gameState.myRoster);
+  document.getElementById('order-combo-preview').innerHTML = combos.length
+    ? combos.map(c => `<div style="margin-bottom:6px;"><strong>✨ ${c.name}</strong><br><span style="font-size:0.85rem;">${c.effect}</span></div>`).join('')
+    : "<p style='color:var(--muted);'>発動中のチームコンボはありません（ベンチ特能は自動で適用されます）</p>";
+}
+
+function validateOrder() {
+  const vals = ORDER_SLOTS.map(id => document.getElementById(id).value);
+  const unique = new Set(vals);
+  const errEl = document.getElementById('order-error');
+  const btn = document.getElementById('btn-lock-order');
+  if (unique.size !== vals.length) {
+    errEl.textContent = "⚠️ 同じ選手が複数の試合枠に重複しています。すべて異なる選手を選んでください。";
+    btn.disabled = true;
+    return false;
+  }
+  errEl.textContent = "";
+  btn.disabled = false;
+  return true;
+}
+
+function lockMyOrder() {
+  if (!validateOrder()) return;
+  const vals = ORDER_SLOTS.map(id => document.getElementById(id).value);
+  gameState.myOrder = {
+    s1: [vals[0]],
+    s2: [vals[1]],
+    d:  [vals[2], vals[3]],
+    s3: [vals[4]],
+    s4: [vals[5]]
+  };
+  document.getElementById('btn-lock-order').disabled = true;
+
+  if (netState.isOnline) {
+    sendNet({ type: 'ORDER_LOCKED', order: gameState.myOrder });
+    document.getElementById('order-sync-status').textContent = "相手のオーダー確定を待っています...";
+    checkStartTeamMatch();
+  } else {
+    // CPUオーダー自動編成
+    const r = gameState.oppRoster;
+    gameState.oppOrder = {
+      s1: [r[0].id],
+      s2: [r[1].id],
+      d:  [r[2].id, r[3].id],
+      s3: [r[4].id],
+      s4: [r[5].id]
+    };
+    checkStartTeamMatch();
+  }
+}
+
+function checkStartTeamMatch() {
+  if (gameState.myOrder && gameState.oppOrder) {
+    initTeamMatch();
+    switchView('match');
+  }
+}
+
+/* ==========================================================================
+   7 & 8. MATCH ENGINE & TEAM MATCH ORCHESTRATOR (詳細試合計算＆団体戦5試合管理)
+   ========================================================================== */
+const matchState = {
+  rubberIdx: 0, // 0:S1, 1:S2, 2:D, 3:S3, 4:S4
+  rubberNames: ["第1試合 S1", "第2試合 S2", "第3試合 D (ダブルス)", "第4試合 S3", "第5試合 S4"],
+  rubberKeys: ["s1", "s2", "d", "s3", "s4"],
+  teamMe: 0,
+  teamOpp: 0,
+  setMe: 0,
+  setOpp: 0,
+  ptMe: 0,
+  ptOpp: 0,
+  p1Eff: null,
+  p2Eff: null,
+  rubberFinished: false
+};
+
+function initTeamMatch() {
+  matchState.rubberIdx = 0;
+  matchState.teamMe = 0;
+  matchState.teamOpp = 0;
+  document.getElementById('match-log').innerHTML = "";
+  setupRubber(0);
+}
+
+function buildEffectiveFighter(ids, roster, oppRoster, oppIds) {
+  const members = ids.map(id => roster.find(p => p.id === id));
+  const benchMembers = roster.filter(p => !ids.includes(p.id));
+  const oppMembers = oppIds.map(id => oppRoster.find(p => p.id === id));
+
+  // ダブルスの場合は2人の平均値をベースにする
+  const base = {};
+  STAT_KEYS.forEach(k => {
+    base[k] = Math.round(members.reduce((sum, m) => sum + m[k], 0) / members.length);
+  });
+
+  // 育成ボーナス加算
+  members.forEach(m => {
+    const bonus = persistentState.bonusStats[m.id];
+    if (bonus) STAT_KEYS.forEach(k => base[k] += (bonus[k] || 0));
+  });
+
+  const logs = [];
+  const debuffsToOpp = {};
+  STAT_KEYS.forEach(k => debuffsToOpp[k] = 0);
+  let immuneDebuff = false;
+  let nullifyOpp = false;
+
+  // チームコンボ適用
+  const combos = computeTeamCombos(roster);
+  combos.forEach(c => {
+    if (c.flatAll) {
+      if (!c.targetSchool || members.some(m => m.school === c.targetSchool)) {
+        STAT_KEYS.forEach(k => base[k] += c.flatAll);
+        logs.push(`✨コンボ【${c.name}】: 全ステ+${c.flatAll}`);
+      }
+    }
+    if (c.statMult) {
+      Object.entries(c.statMult).forEach(([k, mult]) => base[k] = Math.round(base[k] * mult));
+      logs.push(`✨コンボ【${c.name}】発動`);
+    }
+  });
+
+  // 出場選手スキル判定
+  members.forEach(m => {
+    m.skills.forEach(sName => {
+      const ab = ABILITY_DB[sName];
+      if (!ab || (ab.type !== "match" && ab.type !== "both")) return;
+      if (ab.reqOppSchool && !oppMembers.some(o => o.school === ab.reqOppSchool)) return;
+
+      let prob = ab.prob;
+      if (ab.vsSchool && oppMembers.some(o => o.school === ab.vsSchool)) prob = 1.0;
+
+      if (seededRandom() < prob) {
+        if (ab.selfAll) STAT_KEYS.forEach(k => base[k] += ab.selfAll);
+        if (ab.self) Object.entries(ab.self).forEach(([k, v]) => base[k] += v);
+        if (ab.oppAll) STAT_KEYS.forEach(k => debuffsToOpp[k] += ab.oppAll);
+        if (ab.opp) Object.entries(ab.opp).forEach(([k, v]) => debuffsToOpp[k] += v);
+        if (ab.immuneDebuff) immuneDebuff = true;
+        if (ab.nullifyOpp) nullifyOpp = true;
+        logs.push(`🔥${m.name}【${sName}】発動！`);
+      } else {
+        if (ab.failSelfAll) {
+          STAT_KEYS.forEach(k => base[k] += ab.failSelfAll);
+          logs.push(`💦${m.name}【${sName}】不発効果`);
+        }
+        if (ab.failOppAll) {
+          STAT_KEYS.forEach(k => debuffsToOpp[k] += ab.failOppAll);
+          logs.push(`🌀${m.name}【${sName}】不発逆転効果！`);
+        }
+      }
+    });
+  });
+
+  // ベンチ選手スキル判定
+  benchMembers.forEach(b => {
+    b.skills.forEach(sName => {
+      const ab = ABILITY_DB[sName];
+      if (!ab || (ab.type !== "bench" && ab.type !== "both")) return;
+      const prob = ab.benchProb || ab.prob;
+      if (seededRandom() < prob) {
+        if (ab.benchAll) STAT_KEYS.forEach(k => base[k] += ab.benchAll);
+        if (ab.bench) Object.entries(ab.bench).forEach(([k, v]) => base[k] += v);
+        if (ab.oppAll) STAT_KEYS.forEach(k => debuffsToOpp[k] += ab.oppAll);
+        if (ab.opp) Object.entries(ab.opp).forEach(([k, v]) => debuffsToOpp[k] += v);
+        if (ab.immuneDebuff) immuneDebuff = true;
+        if (ab.nullifyOpp) nullifyOpp = true;
+        logs.push(`📣ベンチ(${b.name})【${sName}】発動！`);
+      }
+    });
+  });
+
+  return {
+    name: members.map(m => m.name).join(" / "),
+    school: [...new Set(members.map(m => m.school))].join("・"),
+    stats: base,
+    debuffsToOpp,
+    immuneDebuff,
+    nullifyOpp,
+    logs
+  };
+}
+
+function setupRubber(idx) {
+  matchState.rubberIdx = idx;
+  matchState.setMe = 0;
+  matchState.setOpp = 0;
+  matchState.ptMe = 0;
+  matchState.ptOpp = 0;
+  matchState.rubberFinished = false;
+
+  const rKey = matchState.rubberKeys[idx];
+  const f1 = buildEffectiveFighter(gameState.myOrder[rKey], gameState.myRoster, gameState.oppRoster, gameState.oppOrder[rKey]);
+  const f2 = buildEffectiveFighter(gameState.oppOrder[rKey], gameState.oppRoster, gameState.myRoster, gameState.myOrder[rKey]);
+
+  // 相手からのデバフ適用（無効化判定付き）
+  if (!f1.immuneDebuff && !f2.nullifyOpp) {
+    STAT_KEYS.forEach(k => f1.stats[k] = Math.max(10, f1.stats[k] + f2.debuffsToOpp[k]));
+  }
+  if (!f2.immuneDebuff && !f1.nullifyOpp) {
+    STAT_KEYS.forEach(k => f2.stats[k] = Math.max(10, f2.stats[k] + f1.debuffsToOpp[k]));
+  }
+
+  matchState.p1Eff = f1;
+  matchState.p2Eff = f2;
+
+  document.getElementById('btn-next-rubber').style.display = 'none';
+  renderMatchUI();
+  addMatchLog(`=== ${matchState.rubberNames[idx]} 開始：${f1.name} vs ${f2.name} ===`);
+}
+
+function renderMatchUI() {
+  const f1 = matchState.p1Eff;
+  const f2 = matchState.p2Eff;
+  document.getElementById('team-score-me').textContent = matchState.teamMe;
+  document.getElementById('team-score-opp').textContent = matchState.teamOpp;
+  document.getElementById('match-phase-label').textContent = matchState.rubberNames[matchState.rubberIdx];
+
+  document.getElementById('m-p1-name').textContent = f1.name;
+  document.getElementById('m-p1-school').textContent = f1.school;
+  document.getElementById('m-p1-stats').innerHTML = STAT_KEYS.map(k => `<div>${STAT_LABELS[k]}:<b>${f1.stats[k]}</b></div>`).join('');
+  document.getElementById('m-p1-skills').innerHTML = f1.logs.map(l => `<span class="skill-tag">${l}</span>`).join('');
+
+  document.getElementById('m-p2-name').textContent = f2.name;
+  document.getElementById('m-p2-school').textContent = f2.school;
+  document.getElementById('m-p2-stats').innerHTML = STAT_KEYS.map(k => `<div>${STAT_LABELS[k]}:<b>${f2.stats[k]}</b></div>`).join('');
+  document.getElementById('m-p2-skills').innerHTML = f2.logs.map(l => `<span class="skill-tag">${l}</span>`).join('');
+
+  document.getElementById('m-set-me').textContent = matchState.setMe;
+  document.getElementById('m-set-opp').textContent = matchState.setOpp;
+  document.getElementById('m-pt-me').textContent = matchState.ptMe;
+  document.getElementById('m-pt-opp').textContent = matchState.ptOpp;
+}
+
+function addMatchLog(text) {
+  const box = document.getElementById('match-log');
+  const div = document.createElement('div');
+  div.textContent = text;
+  box.prepend(div);
+}
+
+function simulateSinglePoint() {
+  if (matchState.rubberFinished) return;
+  const s1 = matchState.p1Eff.stats;
+  const s2 = matchState.p2Eff.stats;
+
+  // 8種ステータス総合重み＋乱数で1ラリー判定
+  const w1 = (s1.pow * 1.2 + s1.spn * 1.15 + s1.ctl * 1.2 + s1.pit * 1.1 + s1.sta * 0.9 + s1.srv * 1.1 + s1.tec * 1.15 + s1.int * 1.1) + (seededRandom() * 140);
+  const w2 = (s2.pow * 1.2 + s2.spn * 1.15 + s2.ctl * 1.2 + s2.pit * 1.1 + s2.sta * 0.9 + s2.srv * 1.1 + s2.tec * 1.15 + s2.int * 1.1) + (seededRandom() * 140);
+
+  if (w1 >= w2) {
+    matchState.ptMe++;
+  } else {
+    matchState.ptOpp++;
+  }
+
+  // 11点先取（デュース対応）
+  if ((matchState.ptMe >= 11 || matchState.ptOpp >= 11) && Math.abs(matchState.ptMe - matchState.ptOpp) >= 2) {
+    if (matchState.ptMe > matchState.ptOpp) {
+      matchState.setMe++;
+      addMatchLog(`セット奪取！ (${matchState.ptMe}-${matchState.ptOpp}) → セット ${matchState.setMe}-${matchState.setOpp}`);
+    } else {
+      matchState.setOpp++;
+      addMatchLog(`セット被奪 (${matchState.ptMe}-${matchState.ptOpp}) → セット ${matchState.setMe}-${matchState.setOpp}`);
+    }
+    matchState.ptMe = 0;
+    matchState.ptOpp = 0;
+
+    // 3セット先取で試合終了
+    if (matchState.setMe === 3 || matchState.setOpp === 3) {
+      matchState.rubberFinished = true;
+      if (matchState.setMe === 3) {
+        matchState.teamMe++;
+        addMatchLog(`🏆 ${matchState.rubberNames[matchState.rubberIdx]} 勝利！`);
+      } else {
+        matchState.teamOpp++;
+        addMatchLog(`💀 ${matchState.rubberNames[matchState.rubberIdx]} 敗北...`);
+      }
+
+      if (matchState.teamMe === 3 || matchState.teamOpp === 3) {
+        const win = matchState.teamMe === 3;
+        addMatchLog(`🎉🎉 団体戦決着！ ${matchState.teamMe} - ${matchState.teamOpp} であなたの${win ? '勝利' : '敗北'}！`);
+        if (win) {
+          persistentState.points += 50;
+          savePersistentState();
+        }
+      } else {
+        document.getElementById('btn-next-rubber').style.display = 'inline-block';
+      }
+    }
+  }
+}
+
+function executeMatchCommand(action, broadcast = true) {
+  if (broadcast && netState.isOnline) {
+    sendNet({ type: 'MATCH_ACTION', action });
+  }
+  if (action === 'POINT') {
+    simulateSinglePoint();
+  } else if (action === 'SET') {
+    const startSets = matchState.setMe + matchState.setOpp;
+    while (!matchState.rubberFinished && (matchState.setMe + matchState.setOpp) === startSets) {
+      simulateSinglePoint();
+    }
+  } else if (action === 'MATCH') {
+    while (!matchState.rubberFinished) {
+      simulateSinglePoint();
+    }
+  } else if (action === 'NEXT_RUBBER') {
+    if (matchState.rubberIdx + 1 < 5) {
+      setupRubber(matchState.rubberIdx + 1);
+    }
+  }
+  renderMatchUI();
+}
+
+function playNextPoint() { executeMatchCommand('POINT', true); }
+function playCurrentSet() { executeMatchCommand('SET', true); }
+function playCurrentMatch() { executeMatchCommand('MATCH', true); }
+function advanceNextRubber() { executeMatchCommand('NEXT_RUBBER', true); }
+
+/* ==========================================================================
+   9. TOURNAMENT MODE (年間4大会・66校トーナメント＆育成システム)
+   ========================================================================== */
+function renderTourney() {
+  document.getElementById('t-season-name').textContent = persistentState.seasons[persistentState.seasonIdx % 4];
+  document.getElementById('t-pt').textContent = persistentState.points;
+  const container = document.getElementById('tourney-roster-train');
+  container.innerHTML = MASTER_PLAYERS.slice(0, 12).map(p => {
+    const bonus = persistentState.bonusStats[p.id] || {};
+    const addTotal = Object.values(bonus).reduce((a, b) => a + b, 0);
+    return `
+      <div class="player-card">
+        <strong>${p.name}</strong> <span class="badge">${p.school}</span>
+        <div style="font-size:0.8rem;margin:4px 0;">育成強化値: +${addTotal}</div>
+        <button class="btn btn-outline" style="padding:5px 10px;font-size:0.8rem;" onclick="trainPlayer('${p.id}')">全ステ+1強化 (20PT)</button>
+      </div>
+    `;
+  }).join('');
+}
+
+function trainPlayer(id) {
+  if (persistentState.points < 20) return alert("育成ポイントが不足しています（団体戦勝利で+50PT獲得）");
+  persistentState.points -= 20;
+  if (!persistentState.bonusStats[id]) persistentState.bonusStats[id] = {};
+  STAT_KEYS.forEach(k => {
+    persistentState.bonusStats[id][k] = (persistentState.bonusStats[id][k] || 0) + 1;
+  });
+  savePersistentState();
+  renderTourney();
+}
+
+/* ==========================================================================
+   10. ENCYCLOPEDIA (選手図鑑UI)
+   ========================================================================== */
+function renderDex() {
+  const q = document.getElementById('dex-search').value.trim();
+  const list = MASTER_PLAYERS.filter(p =>
+    !q || p.name.includes(q) || p.school.includes(q) || p.skills.some(s => s.includes(q))
+  );
+  document.getElementById('dex-list').innerHTML = list.map(p => `
+    <div class="player-card">
+      <div style="display:flex;justify-content:space-between;">
+        <strong>${p.name}</strong>
+        <span class="badge">${p.school}</span>
+      </div>
+      <div class="stat-grid">
+        ${STAT_KEYS.map(k => `<div>${STAT_LABELS[k]}:<b>${p[k]}</b></div>`).join('')}
+      </div>
+      <div style="font-size:0.76rem;color:var(--muted);">
+        ${p.skills.map(s => `<div>・<b>${s}</b>: ${(ABILITY_DB[s] && ABILITY_DB[s].desc) || ''}</div>`).join('')}
+      </div>
+    </div>
+  `).join('');
+}
+
+/* ==========================================================================
+   11. BOOTSTRAP (アプリ初期化＆イベントバインド)
+   ========================================================================== */
+window.addEventListener('DOMContentLoaded', () => {
+  loadPersistentState();
+  renderDex();
+});
+</script>
+</body>
+</html>
+
+
